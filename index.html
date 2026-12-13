@@ -153,7 +153,7 @@ details{margin-top:12px;color:var(--mu);font-size:14px}summary{cursor:pointer}
 </div>
 <div id="kpi"></div>
 <div class="card" style="margin-bottom:16px"><h3>דוחות לפי חודש <small>כמה דוחות אשראי הועלו לכל חודש</small></h3>
-<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px">דוחות נדרשים בחודש: <input type="number" id="expIn" min="1" value="5" style="width:70px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:4px 8px;color:var(--ink)"></label>
+<p style="color:var(--mu);font-size:13px;margin:0 0 12px">כל עמודה היא כרטיס. סמן ✓ אם הועלה דוח לאותו חודש. הגדר את 4 הספרות של כל כרטיס בלשונית "קבצים שהועלו".</p>
 <div id="monthTbl"></div></div>
 <div id="sharedKpi" hidden></div>
 <div class="g">
@@ -230,7 +230,7 @@ let TX=[],CATS=[],F={m:'',c:'',q:''},SORT={k:'d',dir:-1},LIM=100,ch={},activeTab
 const LS_KEY='credit_dash_v1';
 function saveState(){
 try{localStorage.setItem(LS_KEY,JSON.stringify({
-files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name})),
+files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),
 notes:NOTES,shared:SHARED,expected:EXPECTED
 }))}catch(e){}
 syncDebounced();
@@ -273,7 +273,7 @@ async function saveToCloud(){
 if(!fb_user||!CRYPTO_KEY||!fb_db)return;
 showSync('busy','מסנכרן...');
 try{
-const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name})),notes:NOTES,shared:SHARED,expected:EXPECTED};
+const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),notes:NOTES,shared:SHARED,expected:EXPECTED};
 const encrypted=await encryptData(payload);
 await fb_db.collection('users').doc(fb_user.uid).set({encrypted,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
 showSync('ok','מסונכרן ✓');
@@ -519,7 +519,7 @@ if(!FILES.length){$('#hero').hidden=false;$('#dash').hidden=true;$('#re').hidden
 updateHeader();rebuild();saveState()}
 function updateHeader(){$('#fn').textContent=FILES.length===1?FILES[0].name:FILES.length+' קבצים';$('#fcnt').textContent='('+FILES.length+')'}
 function renderFileList(){$('#flist').innerHTML=FILES.map((f,i)=>{const txCount=countFileTx(f);
-return `<div class="fl"><span class="fn">${esc(f.name)}</span><span class="fi">${txCount} עסקאות</span><button class="fx" data-rm="${i}">הסרה</button></div>`}).join('')}
+return `<div class="fl"><span class="fn">${esc(f.name)}</span><span class="fi">${txCount} עסקאות</span><input class="card-inp" data-ci="${i}" value="${esc(f.card||'')}" placeholder="4 ספרות של הכרטיס" style="width:150px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:4px 8px;color:var(--ink)"><button class="fx" data-rm="${i}">הסרה</button></div>`}).join('')}
 function countFileTx(f){let n=0;for(const r of f.rows){const d=pd(r[f.map.d]),a=pa(r[f.map.a]);if(d&&!isNaN(d)&&!isNaN(a))n++}return n}
 
 function rebuild(){buildAll();if(!TX.length){err('לא זוהו עסקאות. בחרו ידנית את העמודות הנכונות למטה.');$('#hero').hidden=true;$('#dash').hidden=false;$('#det').open=true;return}
@@ -561,14 +561,13 @@ $('#more').hidden=s.length<=LIM;$('#cnt').textContent=s.length+' עסקאות';
 document.querySelectorAll('#thead button[data-k]').forEach(b=>{const sk=b.dataset.k;b.classList.toggle('sorted',SORT.k===sk);b.querySelector('.arrow').textContent=SORT.k===sk?(SORT.dir===-1?'▼':'▲'):'▽'});
 renderShared();renderMonths()}
 function renderMonths(){
-$('#expIn').value=EXPECTED;
+const cards=[...new Set(FILES.map(f=>f.card||'לא הוגדר'))];
 const cnt={};
-for(const f of FILES){const m={};for(const r of f.rows){const d=pd(r[f.map.d]),a=pa(r[f.map.a]);if(d&&!isNaN(d)&&!isNaN(a)){const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');m[k]=(m[k]||0)+1}}
+for(const f of FILES){const c=f.card||'לא הוגדר';const m={};for(const r of f.rows){const d=pd(r[f.map.d]),a=pa(r[f.map.a]);if(d&&!isNaN(d)&&!isNaN(a)){const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');m[k]=(m[k]||0)+1}}
 let best=null,bn=0;for(const k in m)if(m[k]>bn){bn=m[k];best=k}
-if(best)cnt[best]=(cnt[best]||0)+1}
+if(best)cnt[best+'|'+c]=(cnt[best+'|'+c]||0)+1}
 const months=[...new Set(TX.map(t=>t.k))].sort().reverse();
-$('#monthTbl').innerHTML=months.length?`<table><thead><tr><th>חודש</th><th>דוחות</th><th>סטטוס</th></tr></thead><tbody>${months.map(k=>{const n=cnt[k]||0;const ok=n>=EXPECTED;return `<tr><td>${ml(k)}</td><td>${n}/${EXPECTED}</td><td style="color:${ok?'#059669':'var(--neg)'}">${ok?'✓ הושלם':'חסר '+(EXPECTED-n)}</td></tr>`}).join('')}</tbody></table>`:'<span style="color:var(--mu)">אין עדיין דוחות</span>'}
-$('#expIn').addEventListener('input',e=>{EXPECTED=Math.max(1,parseInt(e.target.value)||1);saveState();renderMonths()});
+$('#monthTbl').innerHTML=months.length&&cards.length?`<table><thead><tr><th>חודש</th>${cards.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${months.map(k=>`<tr><td>${ml(k)}</td>${cards.map(c=>{const n=cnt[k+'|'+c]||0;return `<td style="color:${n?'#059669':'var(--neg)'}">${n?'✓':'חסר'}</td>`}).join('')}</tr>`).join('')}</tbody></table>`:'<span style="color:var(--mu)">אין עדיין דוחות</span>'}
 function shRef(t){const e=SHARED[t.id];if(!e)return null;if(typeof e.refund==='number')return e.refund;return e.paid?t.a*(e.split||0.5):0}
 function renderShared(){
 const sharedTx=TX.filter(t=>SHARED[t.id]);
@@ -612,6 +611,7 @@ $('#tabbar').onclick=e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b
 function showPage(p){document.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on',b.dataset.page===p));$('#pageCredit').hidden=p!=='credit';$('#pageMortgage').hidden=p!=='mortgage';$('#pageSalary').hidden=p!=='salary'}
 $('#mtabs').onclick=e=>{const b=e.target.closest('[data-page]');if(b)showPage(b.dataset.page)};
 $('#flist').onclick=e=>{const b=e.target.closest('[data-rm]');if(b){removeFile(+b.dataset.rm);if(FILES.length)renderFileList()}};
+$('#flist').addEventListener('input',e=>{if(e.target.classList.contains('card-inp')){FILES[+e.target.dataset.ci].card=e.target.value.trim();saveState();renderMonths()}});
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>TX.length&&render());
 
 /* ==== Page Load: Auth Flow ==== */
