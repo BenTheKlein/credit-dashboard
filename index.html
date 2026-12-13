@@ -152,6 +152,9 @@ details{margin-top:12px;color:var(--mu);font-size:14px}summary{cursor:pointer}
 <input id="fq" type="search" placeholder="חיפוש בית עסק"><button class="btn o" id="clr" hidden>ניקוי סינון</button>
 </div>
 <div id="kpi"></div>
+<div class="card" style="margin-bottom:16px"><h3>דוחות לפי חודש <small>כמה דוחות אשראי הועלו לכל חודש</small></h3>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px">דוחות נדרשים בחודש: <input type="number" id="expIn" min="1" value="5" style="width:70px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:4px 8px;color:var(--ink)"></label>
+<div id="monthTbl"></div></div>
 <div id="sharedKpi" hidden></div>
 <div class="g">
 <div class="card s7"><h3>הוצאות לפי חודש <small>לחיצה על עמודה מסננת חודש</small></h3><div class="ch"><canvas id="cT"></canvas></div></div>
@@ -172,7 +175,7 @@ details{margin-top:12px;color:var(--mu);font-size:14px}summary{cursor:pointer}
 <details id="det"><summary>העמודות שזוהו בקובץ</summary><div id="map"></div></details>
 </main>
 </div>
-<section id="pageMortgage" hidden><div class="card"><h3>משכנתא</h3><p style="color:var(--mu)">בקרוב: מעקב אחרי המשכנתא. (עדכון בדיקה 2)</p></div></section>
+<section id="pageMortgage" hidden><div class="card"><h3>משכנתא</h3><p style="color:var(--mu)">בקרוב: מעקב אחרי המשכנתא.</p></div></section>
 <section id="pageSalary" hidden><div class="card"><h3>משכורות</h3><p style="color:var(--mu)">בקרוב: מעקב אחרי משכורות מתוך תלושי PDF.</p></div></section>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -220,6 +223,7 @@ let CRYPTO_KEY=null,CRYPTO_SALT=null,syncTimer=null;
 const FILES=[];
 const NOTES={};
 const SHARED={};
+let EXPECTED=5;
 let TX=[],CATS=[],F={m:'',c:'',q:''},SORT={k:'d',dir:-1},LIM=100,ch={},activeTab='main';
 
 /* ---- localStorage persistence ---- */
@@ -227,7 +231,7 @@ const LS_KEY='credit_dash_v1';
 function saveState(){
 try{localStorage.setItem(LS_KEY,JSON.stringify({
 files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name})),
-notes:NOTES,shared:SHARED
+notes:NOTES,shared:SHARED,expected:EXPECTED
 }))}catch(e){}
 syncDebounced();
 }
@@ -236,6 +240,7 @@ const st=JSON.parse(raw);if(!st.files||!st.files.length)return false;
 for(const f of st.files)FILES.push(f);
 if(st.notes)Object.assign(NOTES,st.notes);
 if(st.shared)Object.assign(SHARED,st.shared);
+if(st.expected)EXPECTED=st.expected;
 return true}catch(e){return false}}
 
 /* ==== Web Crypto: PBKDF2 + AES-256-GCM ==== */
@@ -268,7 +273,7 @@ async function saveToCloud(){
 if(!fb_user||!CRYPTO_KEY||!fb_db)return;
 showSync('busy','מסנכרן...');
 try{
-const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name})),notes:NOTES,shared:SHARED};
+const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name})),notes:NOTES,shared:SHARED,expected:EXPECTED};
 const encrypted=await encryptData(payload);
 await fb_db.collection('users').doc(fb_user.uid).set({encrypted,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
 showSync('ok','מסונכרן ✓');
@@ -321,6 +326,7 @@ FILES.length=0;
 for(const f of decrypted.files)FILES.push(f);
 if(decrypted.notes)Object.assign(NOTES,decrypted.notes);
 if(decrypted.shared)Object.assign(SHARED,decrypted.shared);
+if(decrypted.expected)EXPECTED=decrypted.expected;
 try{localStorage.setItem(LS_KEY,JSON.stringify({files:decrypted.files,notes:decrypted.notes||{},shared:decrypted.shared||{}}))}catch(e){}
 modal.hidden=true;$('#logoutBtn').hidden=false;
 if(FILES.length){updateHeader();mapUI();rebuild();showSync('ok','מסונכרן ✓')}
@@ -553,7 +559,16 @@ $('#tb').innerHTML=s.slice(0,LIM).map(t=>{const isShared=!!SHARED[t.id];const re
 return `<tr><td>${t.d.toLocaleDateString('he-IL')}</td><td>${esc(t.n)}</td><td><span class="tg" style="--c:${cc(t.c)}">${esc(t.c)}</span></td><td class="am${t.a<0?' ng':''}">${fmt2(t.a)}</td><td class="sh-cell"><input type="checkbox" class="sh-chk" data-sh="${esc(t.id)}"${isShared?' checked':''} aria-label="משותפת">${isShared?`<input type="number" class="ref-inp" data-ref="${esc(t.id)}" min="0" step="0.01" value="${refund||''}" placeholder="הוחזר ₪">`:''}</td><td class="note-cell"><input class="note-inp" data-id="${esc(t.id)}" value="${esc(NOTES[t.id]||'')}" placeholder="הוסיפו הערה..."></td></tr>`}).join('');
 $('#more').hidden=s.length<=LIM;$('#cnt').textContent=s.length+' עסקאות';
 document.querySelectorAll('#thead button[data-k]').forEach(b=>{const sk=b.dataset.k;b.classList.toggle('sorted',SORT.k===sk);b.querySelector('.arrow').textContent=SORT.k===sk?(SORT.dir===-1?'▼':'▲'):'▽'});
-renderShared()}
+renderShared();renderMonths()}
+function renderMonths(){
+$('#expIn').value=EXPECTED;
+const cnt={};
+for(const f of FILES){const m={};for(const r of f.rows){const d=pd(r[f.map.d]),a=pa(r[f.map.a]);if(d&&!isNaN(d)&&!isNaN(a)){const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');m[k]=(m[k]||0)+1}}
+let best=null,bn=0;for(const k in m)if(m[k]>bn){bn=m[k];best=k}
+if(best)cnt[best]=(cnt[best]||0)+1}
+const months=[...new Set(TX.map(t=>t.k))].sort().reverse();
+$('#monthTbl').innerHTML=months.length?`<table><thead><tr><th>חודש</th><th>דוחות</th><th>סטטוס</th></tr></thead><tbody>${months.map(k=>{const n=cnt[k]||0;const ok=n>=EXPECTED;return `<tr><td>${ml(k)}</td><td>${n}/${EXPECTED}</td><td style="color:${ok?'#059669':'var(--neg)'}">${ok?'✓ הושלם':'חסר '+(EXPECTED-n)}</td></tr>`}).join('')}</tbody></table>`:'<span style="color:var(--mu)">אין עדיין דוחות</span>'}
+$('#expIn').addEventListener('input',e=>{EXPECTED=Math.max(1,parseInt(e.target.value)||1);saveState();renderMonths()});
 function shRef(t){const e=SHARED[t.id];if(!e)return null;if(typeof e.refund==='number')return e.refund;return e.paid?t.a*(e.split||0.5):0}
 function renderShared(){
 const sharedTx=TX.filter(t=>SHARED[t.id]);
