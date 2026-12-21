@@ -316,6 +316,7 @@ if(mode==='setup'){
 if(pwd!==$('#pwdConfirm').value){$('#pwdErr').textContent='הסיסמאות לא תואמות';return}
 CRYPTO_SALT=crypto.getRandomValues(new Uint8Array(16));
 CRYPTO_KEY=await deriveKey(pwd,CRYPTO_SALT);
+rememberKey(pwd);
 modal.hidden=true;$('#logoutBtn').hidden=false;
 if(loadState()){updateHeader();mapUI();rebuild();await saveToCloud()}
 else{$('#hero').hidden=false}
@@ -324,6 +325,7 @@ showSync('ok','מחובר ✓');
 try{
 const decrypted=await decryptData(cloudData,pwd);
 CRYPTO_SALT=hexToBytes(cloudData.salt);
+rememberKey(pwd);
 CRYPTO_KEY=await deriveKey(pwd,CRYPTO_SALT);
 FILES.length=0;
 for(const f of decrypted.files)FILES.push(f);
@@ -336,6 +338,39 @@ modal.hidden=true;$('#logoutBtn').hidden=false;
 if(FILES.length){updateHeader();mapUI();rebuild();showSync('ok','מסונכרן ✓')}
 else{$('#hero').hidden=false;showSync('ok','מחובר ✓')}
 }catch(e){console.error('Decrypt error:',e);$('#pwdErr').textContent='סיסמה שגויה או שהנתונים פגומים'}}}}
+
+/* ==== Device memory for the encryption password ==== */
+let authFlow=false;
+const DEV_DB='cd_device';
+function devDB(){return new Promise((res,rej)=>{const r=indexedDB.open(DEV_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function devGet(key){return devDB().then(db=>new Promise((res,rej)=>{const q=db.transaction('k').objectStore('k').get(key);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}))}
+function devSet(key,val){return devDB().then(db=>new Promise((res,rej)=>{const t=db.transaction('k','readwrite');t.objectStore('k').put(val,key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)}))}
+function devDel(key){return devDB().then(db=>new Promise((res,rej)=>{const t=db.transaction('k','readwrite');t.objectStore('k').delete(key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)}))}
+/* The device key is non-extractable: the browser can use it to encrypt/decrypt, but cannot export it as raw bytes. */
+async function rememberKey(pwd){
+try{
+const dk=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const iv=crypto.getRandomValues(new Uint8Array(12));
+const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},dk,new TextEncoder().encode(pwd));
+await devSet('key',dk);
+await devSet('blob',{iv,ct:new Uint8Array(ct)});
+}catch(e){console.error('Could not remember password on this device:',e)}}
+async function recallPassword(){
+try{
+const dk=await devGet('key'),b=await devGet('blob');
+if(!dk||!b)return null;
+const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.iv},dk,b.ct);
+return new TextDecoder().decode(pt)}catch(e){return null}}
+async function forgetKey(){try{await devDel('key');await devDel('blob')}catch(e){}}
+/* Runs once per sign-in: loads cloud data, then unlocks with the remembered password if one exists. */
+async function afterSignIn(){
+if(authFlow)return;authFlow=true;
+$('#loginScreen').hidden=true;
+const cloudData=await loadFromCloud();
+if(!cloudData){showPasswordModal('setup',null);return}
+const pw=await recallPassword();
+showPasswordModal('decrypt',cloudData);
+if(pw){$('#pwdInput').value=pw;$('#pwdSubmit').onclick()}}
 
 const fmt=n=>'₪'+Math.round(n).toLocaleString('he-IL');
 const fmt2=n=>n.toLocaleString('he-IL',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -642,6 +677,7 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>TX.lengt
 (async function boot(){
 if(FB_ENABLED){
 initFirebase();
+fb_auth.onAuthStateChanged(u=>{if(u){fb_user=u;afterSignIn()}});
 $('#loginScreen').hidden=false;
 $('#hero').hidden=true;
 const GOOGLE_SVG='<svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>';
@@ -650,16 +686,13 @@ $('#googleSignIn').disabled=true;$('#googleSignIn').textContent='מתחבר...';
 const ok=await googleSignIn();
 $('#googleSignIn').disabled=false;$('#googleSignIn').innerHTML=GOOGLE_SVG+' התחברות עם Google';
 if(!ok)return;
-$('#loginScreen').hidden=true;
-const cloudData=await loadFromCloud();
-if(cloudData){showPasswordModal('decrypt',cloudData)}
-else{showPasswordModal('setup',null)}};
+await afterSignIn()};
 $('#skipLogin').onclick=()=>{
 $('#loginScreen').hidden=true;
 if(loadState()){$('#hero').hidden=true;$('#dash').hidden=false;$('#re').hidden=false;updateHeader();mapUI();rebuild()}
 else{$('#hero').hidden=false}};
 $('#logoutBtn').onclick=()=>{
-if(fb_auth)fb_auth.signOut();
+forgetKey();authFlow=false;if(fb_auth)fb_auth.signOut();
 fb_user=null;CRYPTO_KEY=null;CRYPTO_SALT=null;
 FILES.length=0;Object.keys(NOTES).forEach(k=>delete NOTES[k]);Object.keys(SHARED).forEach(k=>delete SHARED[k]);Object.keys(BILLS).forEach(k=>delete BILLS[k]);TX=[];
 $('#dash').hidden=true;$('#hero').hidden=true;$('#loginScreen').hidden=false;
