@@ -131,7 +131,7 @@ details{margin-top:12px;color:var(--mu);font-size:14px}summary{cursor:pointer}
 </div>
 
 <header><h1>דוח אשראי</h1><span id="fn" style="color:var(--mu)"></span><span id="syncStatus" class="sync-ind" hidden></span><button id="logoutBtn" hidden>התנתקות</button><button class="btn o" id="re" hidden>הוספת קבצים</button></header>
-<nav class="mtabs" id="mtabs"><button class="mtab on" data-page="credit">דוח אשראי</button><button class="mtab" data-page="mortgage">משכנתא</button><button class="mtab" data-page="salary">משכורות</button></nav>
+<nav class="mtabs" id="mtabs"><button class="mtab on" data-page="credit">דוח אשראי</button><button class="mtab" data-page="home">בית וחשבונות</button><button class="mtab" data-page="mortgage">משכנתא</button><button class="mtab" data-page="salary">משכורות</button></nav>
 <div id="pageCredit">
 <input type="file" id="file" accept=".csv,.xlsx,.xls,.pdf" hidden multiple>
 <section id="hero">
@@ -175,6 +175,7 @@ details{margin-top:12px;color:var(--mu);font-size:14px}summary{cursor:pointer}
 <details id="det"><summary>העמודות שזוהו בקובץ</summary><div id="map"></div></details>
 </main>
 </div>
+<section id="pageHome" hidden><div id="homeBody"></div></section>
 <section id="pageMortgage" hidden><div class="card"><h3>משכנתא</h3><p style="color:var(--mu)">בקרוב: מעקב אחרי המשכנתא.</p></div></section>
 <section id="pageSalary" hidden><div class="card"><h3>משכורות</h3><p style="color:var(--mu)">בקרוב: מעקב אחרי משכורות מתוך תלושי PDF.</p></div></section>
 </div>
@@ -224,6 +225,7 @@ const FILES=[];
 const NOTES={};
 const SHARED={};
 let EXPECTED=5;
+let BILLS={};
 let TX=[],CATS=[],F={m:'',c:'',q:''},SORT={k:'d',dir:-1},LIM=100,ch={},activeTab='main';
 
 /* ---- localStorage persistence ---- */
@@ -231,7 +233,7 @@ const LS_KEY='credit_dash_v1';
 function saveState(){
 try{localStorage.setItem(LS_KEY,JSON.stringify({
 files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),
-notes:NOTES,shared:SHARED,expected:EXPECTED
+notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS
 }))}catch(e){}
 syncDebounced();
 }
@@ -241,6 +243,7 @@ for(const f of st.files)FILES.push(f);
 if(st.notes)Object.assign(NOTES,st.notes);
 if(st.shared)Object.assign(SHARED,st.shared);
 if(st.expected)EXPECTED=st.expected;
+if(st.bills)Object.assign(BILLS,st.bills);
 return true}catch(e){return false}}
 
 /* ==== Web Crypto: PBKDF2 + AES-256-GCM ==== */
@@ -273,7 +276,7 @@ async function saveToCloud(){
 if(!fb_user||!CRYPTO_KEY||!fb_db)return;
 showSync('busy','מסנכרן...');
 try{
-const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),notes:NOTES,shared:SHARED,expected:EXPECTED};
+const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS};
 const encrypted=await encryptData(payload);
 await fb_db.collection('users').doc(fb_user.uid).set({encrypted,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
 showSync('ok','מסונכרן ✓');
@@ -327,7 +330,8 @@ for(const f of decrypted.files)FILES.push(f);
 if(decrypted.notes)Object.assign(NOTES,decrypted.notes);
 if(decrypted.shared)Object.assign(SHARED,decrypted.shared);
 if(decrypted.expected)EXPECTED=decrypted.expected;
-try{localStorage.setItem(LS_KEY,JSON.stringify({files:decrypted.files,notes:decrypted.notes||{},shared:decrypted.shared||{}}))}catch(e){}
+if(decrypted.bills)Object.assign(BILLS,decrypted.bills);
+try{localStorage.setItem(LS_KEY,JSON.stringify({files:decrypted.files,notes:decrypted.notes||{},shared:decrypted.shared||{},bills:decrypted.bills||{}}))}catch(e){}
 modal.hidden=true;$('#logoutBtn').hidden=false;
 if(FILES.length){updateHeader();mapUI();rebuild();showSync('ok','מסונכרן ✓')}
 else{$('#hero').hidden=false;showSync('ok','מחובר ✓')}
@@ -608,7 +612,27 @@ if(ref){const id=ref.dataset.ref;if(SHARED[id]){SHARED[id].refund=parseFloat(ref
 });
 $('#map').onchange=e=>{const k=e.target.dataset.k;if(k&&FILES.length){FILES[FILES.length-1].map[k]=+e.target.value;rebuild()}};
 $('#tabbar').onclick=e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)};
-function showPage(p){document.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on',b.dataset.page===p));$('#pageCredit').hidden=p!=='credit';$('#pageMortgage').hidden=p!=='mortgage';$('#pageSalary').hidden=p!=='salary'}
+function showPage(p){document.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on',b.dataset.page===p));$('#pageCredit').hidden=p!=='credit';$('#pageHome').hidden=p!=='home';$('#pageMortgage').hidden=p!=='mortgage';$('#pageSalary').hidden=p!=='salary';if(p==='home')renderHome()}
+const BILL_CATS=[['חשמל',0],['גז',0],['מים',0],['ארנונה',0],['ועד בית',0],['החזר משכנתא',0],['שכירות שקיבלתי',1]];
+function renderHome(){
+const keys=Object.keys(BILLS).sort().reverse();
+const head=`<tr><th>חודש</th>${BILL_CATS.map(([c])=>`<th>${c}</th>`).join('')}<th>סה"כ הוצאות</th><th>נטו</th><th></th></tr>`;
+const rows=keys.map(k=>{const row=BILLS[k]||{};let exp=0,inc=0;
+const cells=BILL_CATS.map(([c,isInc])=>{const v=row[c]||0;if(isInc)inc+=v;else exp+=v;return `<td><input type="number" min="0" step="0.01" class="bill-inp" data-m="${esc(k)}" data-c="${esc(c)}" value="${v||''}" style="width:95px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:3px 6px;color:var(--ink)"></td>`}).join('');
+return `<tr><td>${ml(k)}</td>${cells}<td class="am">${fmt2(exp)}</td><td class="am" style="color:${inc-exp>=0?'#059669':'var(--neg)'}">${fmt2(inc-exp)}</td><td><button class="fx" data-del="${esc(k)}">מחיקה</button></td></tr>`}).join('');
+$('#homeBody').innerHTML=`<div class="card" style="margin-bottom:16px"><h3>בית וחשבונות <small>הזינו סכום לכל חודש. "שכירות שקיבלתי" היא הכנסה, שאר השורות הן הוצאות</small></h3>
+<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="month" id="newMonth" style="background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;color:var(--ink)"><button class="btn" id="addMonth">הוספת חודש</button></div>
+<div class="tw">${keys.length?`<table><thead>${head}</thead><tbody>${rows}</tbody></table>`:'<span style="color:var(--mu)">עדיין אין חודשים. הוסיפו חודש כדי להתחיל.</span>'}</div></div>`;
+}
+$('#homeBody').addEventListener('change',e=>{
+const inp=e.target.closest('.bill-inp');
+if(inp){const m=inp.dataset.m;BILLS[m]=BILLS[m]||{};BILLS[m][inp.dataset.c]=parseFloat(inp.value)||0;saveState();renderHome()}
+});
+$('#homeBody').addEventListener('click',e=>{
+if(e.target.id==='addMonth'){const v=$('#newMonth').value;if(v){BILLS[v]=BILLS[v]||{};saveState();renderHome()}return}
+const d=e.target.closest('[data-del]');
+if(d){delete BILLS[d.dataset.del];saveState();renderHome()}
+});
 $('#mtabs').onclick=e=>{const b=e.target.closest('[data-page]');if(b)showPage(b.dataset.page)};
 $('#flist').onclick=e=>{const b=e.target.closest('[data-rm]');if(b){removeFile(+b.dataset.rm);if(FILES.length)renderFileList()}};
 $('#flist').addEventListener('input',e=>{if(e.target.classList.contains('card-inp')){FILES[+e.target.dataset.ci].card=e.target.value.trim();saveState();renderMonths()}});
@@ -637,7 +661,7 @@ else{$('#hero').hidden=false}};
 $('#logoutBtn').onclick=()=>{
 if(fb_auth)fb_auth.signOut();
 fb_user=null;CRYPTO_KEY=null;CRYPTO_SALT=null;
-FILES.length=0;Object.keys(NOTES).forEach(k=>delete NOTES[k]);Object.keys(SHARED).forEach(k=>delete SHARED[k]);TX=[];
+FILES.length=0;Object.keys(NOTES).forEach(k=>delete NOTES[k]);Object.keys(SHARED).forEach(k=>delete SHARED[k]);Object.keys(BILLS).forEach(k=>delete BILLS[k]);TX=[];
 $('#dash').hidden=true;$('#hero').hidden=true;$('#loginScreen').hidden=false;
 $('#logoutBtn').hidden=true;$('#syncStatus').hidden=true};
 }else{
