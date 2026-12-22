@@ -226,6 +226,7 @@ const NOTES={};
 const SHARED={};
 let EXPECTED=5;
 let BILLS={};
+let BILL_TS={};
 let TX=[],CATS=[],F={m:'',c:'',q:''},SORT={k:'d',dir:-1},LIM=100,ch={},activeTab='main';
 
 /* ---- localStorage persistence ---- */
@@ -233,7 +234,7 @@ const LS_KEY='credit_dash_v1';
 function saveState(){
 try{localStorage.setItem(LS_KEY,JSON.stringify({
 files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),
-notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS
+notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS,billTs:BILL_TS
 }))}catch(e){}
 syncDebounced();
 }
@@ -244,6 +245,7 @@ if(st.notes)Object.assign(NOTES,st.notes);
 if(st.shared)Object.assign(SHARED,st.shared);
 if(st.expected)EXPECTED=st.expected;
 if(st.bills)Object.assign(BILLS,st.bills);
+if(st.billTs)Object.assign(BILL_TS,st.billTs);
 return true}catch(e){return false}}
 
 /* ==== Web Crypto: PBKDF2 + AES-256-GCM ==== */
@@ -276,7 +278,7 @@ async function saveToCloud(){
 if(!fb_user||!CRYPTO_KEY||!fb_db)return;
 showSync('busy','מסנכרן...');
 try{
-const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS};
+const payload={files:FILES.map(f=>({h:f.h,rows:f.rows,map:f.map,name:f.name,card:f.card})),notes:NOTES,shared:SHARED,expected:EXPECTED,bills:BILLS,billTs:BILL_TS};
 const encrypted=await encryptData(payload);
 await fb_db.collection('users').doc(fb_user.uid).set({encrypted,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
 showSync('ok','מסונכרן ✓');
@@ -333,7 +335,8 @@ if(decrypted.notes)Object.assign(NOTES,decrypted.notes);
 if(decrypted.shared)Object.assign(SHARED,decrypted.shared);
 if(decrypted.expected)EXPECTED=decrypted.expected;
 if(decrypted.bills)Object.assign(BILLS,decrypted.bills);
-try{localStorage.setItem(LS_KEY,JSON.stringify({files:decrypted.files,notes:decrypted.notes||{},shared:decrypted.shared||{},bills:decrypted.bills||{}}))}catch(e){}
+if(decrypted.billTs)Object.assign(BILL_TS,decrypted.billTs);
+try{localStorage.setItem(LS_KEY,JSON.stringify({files:decrypted.files,notes:decrypted.notes||{},shared:decrypted.shared||{},bills:decrypted.bills||{},billTs:decrypted.billTs||{}}))}catch(e){}
 modal.hidden=true;$('#logoutBtn').hidden=false;
 if(FILES.length){updateHeader();mapUI();rebuild();showSync('ok','מסונכרן ✓')}
 else{$('#hero').hidden=false;showSync('ok','מחובר ✓')}
@@ -656,14 +659,36 @@ const rows=keys.map(k=>{const row=BILLS[k]||{};let exp=0,inc=0;
 const cells=BILL_CATS.map(([c,isInc])=>{const v=row[c]||0;if(isInc)inc+=v;else exp+=v;return `<td><input type="number" min="0" step="0.01" class="bill-inp" data-m="${esc(k)}" data-c="${esc(c)}" value="${v||''}" style="width:95px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:3px 6px;color:var(--ink)"></td>`}).join('');
 return `<tr><td>${ml(k)}</td>${cells}<td class="am">${fmt2(exp)}</td><td class="am" style="color:${inc-exp>=0?'#059669':'var(--neg)'}">${fmt2(inc-exp)}</td><td><button class="fx" data-del="${esc(k)}">מחיקה</button></td></tr>`}).join('');
 $('#homeBody').innerHTML=`<div class="card" style="margin-bottom:16px"><h3>בית וחשבונות <small>הזינו סכום לכל חודש. "שכירות שקיבלתי" היא הכנסה, שאר השורות הן הוצאות</small></h3>
-<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="month" id="newMonth" style="background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;color:var(--ink)"><button class="btn" id="addMonth">הוספת חודש</button></div>
+<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="month" id="newMonth" style="background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;color:var(--ink)"><button class="btn" id="addMonth">הוספת חודש</button><button class="btn o" id="exportBills">ייצוא JSON</button><button class="btn o" id="importBills">ייבוא JSON</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>
 <div class="tw">${keys.length?`<table><thead>${head}</thead><tbody>${rows}</tbody></table>`:'<span style="color:var(--mu)">עדיין אין חודשים. הוסיפו חודש כדי להתחיל.</span>'}</div></div>`;
 }
+/* ---- Export / import of bill amounts (JSON, merged by month + category) ---- */
+const BILL_SOURCE='manual';
+function billRecords(){const out=[];for(const m of Object.keys(BILLS).sort()){const row=BILLS[m]||{};for(const [c,isInc] of BILL_CATS){if(row[c]===undefined)continue;out.push({id:m+'|'+c,month:m,source:BILL_SOURCE,category:c,type:isInc?'income':'expense',amount:row[c]||0,currency:'ILS',updated_at:BILL_TS[m+'|'+c]||null})}}return out}
+function exportBills(){const data={schema_version:1,exported_at:new Date().toISOString(),records:billRecords()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='credit-dashboard-bills-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+async function importBills(file){
+const data=JSON.parse(await file.text());
+if(data.schema_version!==1||!Array.isArray(data.records))throw new Error('קובץ לא תקין');
+let added=0,updated=0,kept=0;
+for(const r of data.records){
+if(!r||!/^\d{4}-\d{2}$/.test(r.month)||!BILL_CATS.some(([c])=>c===r.category)||typeof r.amount!=='number')continue;
+const k=r.month+'|'+r.category;
+const row=BILLS[r.month]=BILLS[r.month]||{};
+const incoming=r.updated_at||data.exported_at||'';
+if(row[r.category]===undefined){row[r.category]=r.amount;BILL_TS[k]=incoming;added++;continue}
+const current=BILL_TS[k];
+// newer timestamp wins; an existing non-zero value without a timestamp is never overwritten
+if(current?incoming>current:row[r.category]===0){row[r.category]=r.amount;BILL_TS[k]=incoming;updated++}else kept++;
+}
+saveState();renderHome();return {added,updated,kept}}
 $('#homeBody').addEventListener('change',e=>{
+if(e.target.id==='importFile'){const f=e.target.files[0];e.target.value='';if(f)importBills(f).then(r=>alert(`נוספו ${r.added}, עודכנו ${r.updated}, נשמרו ללא שינוי ${r.kept}`)).catch(err=>alert('הייבוא נכשל: '+err.message));return}
 const inp=e.target.closest('.bill-inp');
-if(inp){const m=inp.dataset.m;BILLS[m]=BILLS[m]||{};BILLS[m][inp.dataset.c]=parseFloat(inp.value)||0;saveState();renderHome()}
+if(inp){const m=inp.dataset.m;BILLS[m]=BILLS[m]||{};BILLS[m][inp.dataset.c]=parseFloat(inp.value)||0;BILL_TS[m+'|'+inp.dataset.c]=new Date().toISOString();saveState();renderHome()}
 });
 $('#homeBody').addEventListener('click',e=>{
+if(e.target.id==='exportBills'){exportBills();return}
+if(e.target.id==='importBills'){$('#importFile').click();return}
 if(e.target.id==='addMonth'){const v=$('#newMonth').value;if(v){BILLS[v]=BILLS[v]||{};saveState();renderHome()}return}
 const d=e.target.closest('[data-del]');
 if(d){delete BILLS[d.dataset.del];saveState();renderHome()}
@@ -694,7 +719,7 @@ else{$('#hero').hidden=false}};
 $('#logoutBtn').onclick=()=>{
 forgetKey();authFlow=false;if(fb_auth)fb_auth.signOut();
 fb_user=null;CRYPTO_KEY=null;CRYPTO_SALT=null;
-FILES.length=0;Object.keys(NOTES).forEach(k=>delete NOTES[k]);Object.keys(SHARED).forEach(k=>delete SHARED[k]);Object.keys(BILLS).forEach(k=>delete BILLS[k]);TX=[];
+FILES.length=0;Object.keys(NOTES).forEach(k=>delete NOTES[k]);Object.keys(SHARED).forEach(k=>delete SHARED[k]);Object.keys(BILLS).forEach(k=>delete BILLS[k]);Object.keys(BILL_TS).forEach(k=>delete BILL_TS[k]);TX=[];
 $('#dash').hidden=true;$('#hero').hidden=true;$('#loginScreen').hidden=false;
 $('#logoutBtn').hidden=true;$('#syncStatus').hidden=true};
 }else{
