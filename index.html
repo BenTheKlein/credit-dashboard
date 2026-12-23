@@ -651,7 +651,7 @@ if(ref){const id=ref.dataset.ref;if(SHARED[id]){SHARED[id].refund=parseFloat(ref
 $('#map').onchange=e=>{const k=e.target.dataset.k;if(k&&FILES.length){FILES[FILES.length-1].map[k]=+e.target.value;rebuild()}};
 $('#tabbar').onclick=e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)};
 function showPage(p){document.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on',b.dataset.page===p));$('#pageCredit').hidden=p!=='credit';$('#pageHome').hidden=p!=='home';$('#pageMortgage').hidden=p!=='mortgage';$('#pageSalary').hidden=p!=='salary';if(p==='home')renderHome()}
-const BILL_CATS=[['חשמל',0],['גז',0],['מים',0],['ארנונה',0],['ועד בית',0],['גן ילדים',0],['ביביסיטר',0],['אינטרנט',0],['סלולר',0],['טלוויזיה',0],['ביטוחים',0],['שכירות',0],['החזר משכנתא',0],['שכירות שקיבלתי',1]];
+const BILL_CATS=[['חשמל',0],['גז',0],['מים',0],['ארנונה',0],['ועד בית',0],['גן ילדים',0],['ביביסיטר',0],['אינטרנט',0],['סלולר',0],['טלוויזיה',0],['ביטוחים',0],['שכירות',0],['החזר משכנתא',0],['הלוואות',0],['שכירות שקיבלתי',1]];
 function renderHome(){
 const keys=Object.keys(BILLS).sort().reverse();
 const head=`<tr><th>חודש</th>${BILL_CATS.map(([c])=>`<th>${c}</th>`).join('')}<th>סה"כ הוצאות</th><th>נטו</th><th></th></tr>`;
