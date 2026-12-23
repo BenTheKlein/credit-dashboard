@@ -654,10 +654,11 @@ function showPage(p){document.querySelectorAll('.mtab').forEach(b=>b.classList.t
 const BILL_CATS=[['חשמל',0],['גז',0],['מים',0],['ארנונה',0],['ועד בית',0],['גן ילדים',0],['ביביסיטר',0],['אינטרנט',0],['סלולר',0],['טלוויזיה',0],['ביטוחים',0],['שכירות',0],['החזר משכנתא',0],['הלוואות',0],['שכירות שקיבלתי',1]];
 function renderHome(){
 const keys=Object.keys(BILLS).sort().reverse();
-const head=`<tr><th>חודש</th>${BILL_CATS.map(([c])=>`<th>${c}</th>`).join('')}<th>סה"כ הוצאות</th><th>נטו</th><th></th></tr>`;
-const rows=keys.map(k=>{const row=BILLS[k]||{};let exp=0,inc=0;
+const creditTotal=m=>TX.filter(t=>t.k===m).reduce((s,t)=>s+(t.a||0),0);
+const head=`<tr><th>חודש</th>${BILL_CATS.map(([c])=>`<th>${c}</th>`).join('')}<th>אשראי (מהדוח)</th><th>סה"כ הוצאות</th><th>נטו</th><th></th></tr>`;
+const rows=keys.map(k=>{const row=BILLS[k]||{};let exp=0,inc=0;const credit=creditTotal(k);
 const cells=BILL_CATS.map(([c,isInc])=>{const v=row[c]||0;if(isInc)inc+=v;else exp+=v;return `<td><input type="text" inputmode="decimal" class="bill-inp" data-m="${esc(k)}" data-c="${esc(c)}" value="${v||''}" style="width:95px;background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:3px 6px;color:var(--ink)"></td>`}).join('');
-return `<tr><td>${ml(k)}</td>${cells}<td class="am">${fmt2(exp)}</td><td class="am" style="color:${inc-exp>=0?'#059669':'var(--neg)'}">${fmt2(inc-exp)}</td><td><button class="fx" data-del="${esc(k)}">מחיקה</button></td></tr>`}).join('');
+return `<tr><td>${ml(k)}</td>${cells}<td class="am" title="מחושב אוטומטית מדוח האשראי, לקריאה בלבד" style="color:var(--mu)">${fmt2(creditTotal(k))}</td><td class="am">${fmt2(exp+credit)}</td><td class="am" style="color:${inc-exp-credit>=0?'#059669':'var(--neg)'}">${fmt2(inc-exp-credit)}</td><td><button class="fx" data-del="${esc(k)}">מחיקה</button></td></tr>`}).join('');
 $('#homeBody').innerHTML=`<div class="card" style="margin-bottom:16px"><h3>בית וחשבונות <small>הזינו סכום לכל חודש. "שכירות שקיבלתי" היא הכנסה, שאר השורות הן הוצאות</small></h3>
 <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="month" id="newMonth" style="background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;color:var(--ink)"><button class="btn" id="addMonth">הוספת חודש</button><button class="btn o" id="exportBills">ייצוא JSON</button><button class="btn o" id="importBills">ייבוא JSON</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>
 <div class="tw">${keys.length?`<table><thead>${head}</thead><tbody>${rows}</tbody></table>`:'<span style="color:var(--mu)">עדיין אין חודשים. הוסיפו חודש כדי להתחיל.</span>'}</div></div>`;
